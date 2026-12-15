@@ -1,0 +1,31 @@
+name: Cleanup workflow artifacts
+description: 清理已关闭 PR 的构建产物，并按工作流和分支保留最近若干次推送构建的整套产物。
+inputs:
+  workflow-path:
+    description: 推送构建的工作流文件路径。处理 workflow_run 时必填。
+    required: false
+  branch:
+    description: 推送构建的目标分支，默认使用调用仓库的默认分支。
+    required: false
+  keep-runs:
+    description: 保留最近多少次有产物的已结束推送构建，必须是正整数。
+    default: '3'
+  pr-match:
+    description: 使用 same-repo-ref 只认同仓库的 PR 引用，或用 linked-or-ref 接受 GitHub 的明确关联。
+    default: same-repo-ref
+  dry-run:
+    description: 默认为 true，只预览候选产物。显式设置 false 才执行删除。
+    default: 'true'
+  token:
+    description: 调用仓库的 GitHub 令牌。
+    default: ${{ github.token }}
+outputs:
+  matched:
+    description: 通过删除前复查的产物数，预览时也统计。
+  deleted:
+    description: 删除成功的产物数。
+  missing:
+    description: 删除时已经不存在的产物数。
+runs:
+  using: node24
+  main: src/index.mjs

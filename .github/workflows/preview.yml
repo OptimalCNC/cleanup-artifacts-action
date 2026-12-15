@@ -1,0 +1,31 @@
+name: Preview
+on:
+  workflow_run:
+    workflows: [Test]
+    branches: [main]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./
+        id: preview
+        with:
+          workflow-path: .github/workflows/test.yml
+      - name: 校验预览输出
+        env:
+          MATCHED: ${{ steps.preview.outputs.matched }}
+          DELETED: ${{ steps.preview.outputs.deleted }}
+          MISSING: ${{ steps.preview.outputs.missing }}
+        run: |
+          [[ "$MATCHED" =~ ^[0-9]+$ ]]
+          test "$DELETED" = 0
+          test "$MISSING" = 0
