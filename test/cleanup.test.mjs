@@ -9,7 +9,6 @@ const env = {
   GITHUB_REPOSITORY: repository.full_name,
   'INPUT_DRY-RUN': 'false',
   'INPUT_KEEP-RUNS': '3',
-  'INPUT_WORKFLOW-PATH': pipeline,
   'INPUT_PR-MATCH': 'same-repo-ref',
 };
 
@@ -21,13 +20,13 @@ function build(id, changes = {}) {
 }
 
 function pushRule(inputs = {}, changes = {}) {
-  return policy({ ...env, GITHUB_EVENT_NAME: 'workflow_run', ...inputs }, {
+  return policy({ ...env, GITHUB_EVENT_NAME: 'workflow_run', INPUT_MODE: 'branch', ...inputs }, {
     repository, action: 'completed', workflow_run: build(90, changes),
   });
 }
 
 function closedRule(inputs = {}) {
-  return policy({ ...env, GITHUB_EVENT_NAME: 'pull_request_target', ...inputs },
+  return policy({ ...env, GITHUB_EVENT_NAME: 'pull_request_target', INPUT_MODE: 'pr', ...inputs },
     { repository, action: 'closed', pull_request: { number: 18 } });
 }
 
@@ -69,7 +68,7 @@ test('按构建号保留三套，失败和取消也计数，重跑不改变顺�
 test('不同仓库、分支、工作流和事件不占用名额，过期和重复项跳过', async () => {
   const { api, deleted } = fake([
     build(1), build(2), build(3, { event: 'workflow_dispatch' }), build(4, { event: 'pull_request' }),
-    build(5, { head_branch: 'other' }), build(6, { path: '.github/workflows/lint.yml' }),
+    build(5, { head_branch: 'other' }), build(6, { workflow_id: 9, path: '.github/workflows/lint.yml' }),
     build(7, { workflow_id: 16 }), build(8, { head_repository: null }),
     build(9, { repository: { ...repository, id: 99 } }), build(11, { run_number: 0 }),
   ], [artifact(10, 1), artifact(12, 1, { expired: true }), { id: 88 }]);
@@ -106,16 +105,47 @@ test('非推送事件和其他分支无须访问 API，可配置目标分支', a
   assert.equal(pushRule({ INPUT_BRANCH: 'next' }, { head_branch: 'next' }).kind, 'push');
 });
 
+test('清理目标必须显式指定，错误的事件不能切换目标', () => {
+  for (const mode of [undefined, '', 'other']) {
+    assert.throws(() => closedRule({ INPUT_MODE: mode }), /mode/);
+    assert.throws(() => pushRule({ INPUT_MODE: mode }), /mode/);
+  }
+  assert.throws(() => pushRule({ INPUT_MODE: 'pr' }), /pull_request_target/);
+  assert.throws(() => closedRule({ INPUT_MODE: 'branch' }), /workflow_run/);
+  assert.throws(() => pushRule({ GITHUB_EVENT_NAME: 'push' }), /workflow_run/);
+  assert.throws(() => policy({ ...env, INPUT_MODE: 'pr', GITHUB_EVENT_NAME: 'pull_request_target' },
+    { repository, action: 'opened', pull_request: { number: 18 } }), /closed/);
+});
+
+test('省略路径时按上游工作流 ID 清理，重命名不拆分历史，同名文件不能越界', async () => {
+  const { api, deleted } = fake([
+    build(1, { path: '.github/workflows/previous.yml' }), build(2), build(3),
+    build(4, { workflow_id: 12 }), build(5, { workflow_id: 12 }),
+  ]);
+  await cleanup(api, pushRule({ 'INPUT_KEEP-RUNS': '2', 'INPUT_WORKFLOW-PATH': '' }));
+  assert.deepEqual(deleted, [10]);
+  assert.throws(() => pushRule({}, { workflow_id: undefined }), /上游/);
+  assert.throws(() => pushRule({ 'INPUT_WORKFLOW-PATH': pipeline }, { workflow_id: 0 }), /上游/);
+});
+
+test('显式路径进一步限制触发来源和历史运行', async () => {
+  const inputs = { 'INPUT_WORKFLOW-PATH': pipeline, 'INPUT_KEEP-RUNS': '1' };
+  const { api, deleted } = fake([
+    build(1, { path: '.github/workflows/previous.yml' }), build(2), build(3),
+  ]);
+  await cleanup(api, pushRule(inputs));
+  assert.deepEqual(deleted, [20]);
+  assert.throws(() => pushRule(inputs, { path: pipeline + '.bak' }), /上游/);
+  assert.throws(() => pushRule({ 'INPUT_WORKFLOW-PATH': 'build.yaml' }), /workflow-path/);
+});
+
 test('缺失或不匹配的输入和触发来源被拒绝', () => {
   for (const count of ['0', '-1', '3days', '', '2.5', '9007199254740992']) {
     assert.throws(() => pushRule({ 'INPUT_KEEP-RUNS': count }), /keep-runs/);
   }
   assert.throws(() => pushRule({ 'INPUT_DRY-RUN': 'no' }), /dry-run/);
-  assert.throws(() => pushRule({ 'INPUT_WORKFLOW-PATH': '' }), /workflow-path/);
-  assert.throws(() => pushRule({}, { path: pipeline + '.bak' }), /上游/);
   assert.throws(() => pushRule({}, { head_repository: null }), /上游/);
   assert.throws(() => closedRule({ 'INPUT_PR-MATCH': 'branch' }), /pr-match/);
-  assert.throws(() => policy(env, { repository, action: 'opened' }), /仅支持/);
 });
 
 const ref = number => ({
