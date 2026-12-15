@@ -19,7 +19,7 @@ jobs:
       - uses: ./
         id: preview
         with:
-          workflow-path: .github/workflows/test.yml
+          mode: branch
       - name: 校验预览输出
         env:
           MATCHED: ${{ steps.preview.outputs.matched }}

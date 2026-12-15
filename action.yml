@@ -1,8 +1,11 @@
 name: Cleanup workflow artifacts
-description: 清理已关闭 PR 的构建产物，并按工作流和分支保留最近若干次推送构建的整套产物。
+description: 按指定模式清理已关闭 PR 的产物，或按分支和工作流保留最近若干次推送构建的整套产物。
 inputs:
+  mode:
+    description: pr 清理本次关闭的 PR 的产物，branch 清理目标分支的历史推送构建产物。
+    required: true
   workflow-path:
-    description: 推送构建的工作流文件路径。处理 workflow_run 时必填。
+    description: branch 模式默认按上游工作流 ID 匹配。可额外指定工作流文件路径。
     required: false
   branch:
     description: 推送构建的目标分支，默认使用调用仓库的默认分支。
